@@ -10,6 +10,8 @@ Welcome to the DCWKWebView wiki!
 
 3、WKWebView中属性和方法解析
 
+4、WKNavagationDelegate代理方法解析
+
 ### 一、相关类的作用介绍
 
 WKWebView：网页的渲染与展示，通过WKWebViewConfiguration可以进行配置。
@@ -102,12 +104,141 @@ config.allowsAirPlayForMediaPlayback = YES;
 //设置选择模式 是按字符选择 还是按模块选择
 config.selectionGranularity = WKSelectionGranularityCharacter;
 
+```
 
+### 三、WKWebView中属性和方法解析   
+
+```Objective-C
+
+//设置导航代理   
+@property (nullable, nonatomic, weak) id <WKNavigationDelegate> navigationDelegate;
+//设置UI代理
+@property (nullable, nonatomic, weak) id <WKUIDelegate> UIDelegate;
+//导航列表
+@property (nonatomic, readonly, strong) WKBackForwardList *backForwardList;
+//通过url加载网页视图
+- (nullable WKNavigation *)loadRequest:(NSURLRequest *)request;
+//通过文件路径加载网页视图
+- (nullable WKNavigation *)loadFileURL:(NSURL *)URL allowingReadAccessToURL:(NSURL *)readAccessURL NS_AVAILABLE(10_11, 9_0);
+//通过HTML字符串加载网页视图
+- (nullable WKNavigation *)loadHTMLString:(NSString *)string baseURL:(nullable NSURL *)baseURL;
+//通过data数据加载网页视图
+- (nullable WKNavigation *)loadData:(NSData *)data MIMEType:(NSString *)MIMEType characterEncodingName:(NSString *)characterEncodingName baseURL:(NSURL *)baseURL NS_AVAILABLE(10_11, 9_0);
+//渲染导航列表中的某个网页节点
+- (nullable WKNavigation *)goToBackForwardListItem:(WKBackForwardListItem *)item;
+//网页标题
+@property (nullable, nonatomic, readonly, copy) NSString *title;
+//网页url
+@property (nullable, nonatomic, readonly, copy) NSURL *URL;
+//网页是否正在加载中
+@property (nonatomic, readonly, getter=isLoading) BOOL loading;
+//加载进度 
+@property (nonatomic, readonly) double estimatedProgress;
+//是否全部是安全连接
+@property (nonatomic, readonly) BOOL hasOnlySecureContent;
+//是否可以回退
+@property (nonatomic, readonly) BOOL canGoBack;
+//是否可以前进
+@property (nonatomic, readonly) BOOL canGoForward;
+//是否允许右滑返回手势
+@property (nonatomic) BOOL allowsBackForwardNavigationGestures;
+
+//回退网页
+- (nullable WKNavigation *)goBack;
+//前进网页
+- (nullable WKNavigation *)goForward;
+//刷新网页
+- (nullable WKNavigation *)reload;
+//忽略缓存的刷新
+- (nullable WKNavigation *)reloadFromOrigin;
+//停止加载
+- (void)stopLoading;
+//执行JavaScript代码
+- (void)evaluateJavaScript:(NSString *)javaScriptString completionHandler:(void (^ __nullable)(__nullable id, NSError * __nullable error))completionHandler;
+
+WKBackForwardList类为导航管理的网页列表类，其中属性方法意义如下：
+
+//当前所在的网页节点
+@property (nullable, nonatomic, readonly, strong) WKBackForwardListItem *currentItem;
+//前进的一个网页节点
+@property (nullable, nonatomic, readonly, strong) WKBackForwardListItem *forwardItem;
+//回退的一个网页节点
+@property (nullable, nonatomic, readonly, strong) WKBackForwardListItem *backItem;
+//获取某个index的网页节点
+- (nullable WKBackForwardListItem *)itemAtIndex:(NSInteger)index;
+//获取回退的节点数组
+@property (nonatomic, readonly, copy) NSArray<WKBackForwardListItem *> *backList;
+//获取前进的节点数组
+@property (nonatomic, readonly, copy) NSArray<WKBackForwardListItem *> *forwardList;
 
 ```
 
+### 四、WKNavagationDelegate代理方法解析   
 
+WKNavagationDelegate协议重要有两个作用，监听页面渲染流程与控制页面跳转。
 
+```Objective-C
 
+// 页面开始加载时调用
+- (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {}
 
+// 页面加载失败时调用
+- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(null_unspecified WKNavigation *)navigation withError:(NSError *)error {
+    [self.progressView setProgress:0.0f animated:NO];
+}
+
+// 当内容开始返回时调用
+- (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {}
+
+// 页面加载完成之后调用
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {}
+
+//提交发生错误时调用
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    [self.progressView setProgress:0.0f animated:NO];
+}
+
+// 接收到服务器跳转请求即服务重定向时之后调用
+- (void)webView:(WKWebView *)webView didReceiveServerRedirectForProvisionalNavigation:(WKNavigation *)navigation {
+}
+
+// 根据WebView对于即将跳转的HTTP请求头信息和相关信息来决定是否跳转
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    NSString * urlStr = navigationAction.request.URL.absoluteString;
+    NSLog(@"发送跳转请求：%@",urlStr);
+    //自己定义的协议头
+    NSString *htmlHeadString = @"github://";
+    if([urlStr hasPrefix:htmlHeadString]){
+        decisionHandler(WKNavigationActionPolicyCancel);
+    }else{
+        decisionHandler(WKNavigationActionPolicyAllow);
+    }
+}
+
+ // 根据客户端受到的服务器响应头以及response相关信息来决定是否可以跳转
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)navigationResponse decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler{
+    NSString * urlStr = navigationResponse.response.URL.absoluteString;
+    NSLog(@"当前跳转地址：%@",urlStr);
+    //允许跳转
+    decisionHandler(WKNavigationResponsePolicyAllow);
+    //不允许跳转
+    //decisionHandler(WKNavigationResponsePolicyCancel);
+}
+
+//需要响应身份验证时调用 同样在block中需要传入用户身份凭证
+- (void)webView:(WKWebView *)webView didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition disposition, NSURLCredential * _Nullable credential))completionHandler{
+    //用户身份信息
+    NSURLCredential * newCred = [[NSURLCredential alloc] initWithUser:@"user123" password:@"123" persistence:NSURLCredentialPersistenceNone];
+    //为 challenge 的发送方提供 credential
+    [challenge.sender useCredential:newCred forAuthenticationChallenge:challenge];
+    completionHandler(NSURLSessionAuthChallengeUseCredential,newCred);
+}
+
+//进程被终止时调用
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView{
+}
+
+```
+
+有人说使用WKWebView会自动屏蔽JS的Alert弹窗，其实呢是没有实现UIDelegate的代理所致。
 
