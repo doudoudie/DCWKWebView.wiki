@@ -169,7 +169,7 @@ API_AVAILABLE(ios(11.0)){
 
 ```
 
-这样就实现了通过拦截请求的方式，把所有资源请求，包括 html、css/js，图片、数据等下载到本地，然后通过加载本地数据的方式,把数据[urlSchemeTask didReceiveResponse:response]给到wkwebview。
+这样就实现了通过拦截请求的方式，把所有资源请求，包括 html、css/js，图片、数据等下载到本地，然后通过加载本地数据的方式,把数据[urlSchemeTask didReceiveResponse:response]给到wkwebview。这里还有一点不合理就是随着预览被下载的文件会越来越多，并没有缓存淘汰机制。这个后续会逐步完善。
 
 #### 这里需要特别说明的是 : 
 iOS11以下 :      
@@ -181,6 +181,46 @@ iOS11以下 :
 
 并且NSURLProtocol的拦截方式是通过私有api, 审核有风险。    
 
+### 三、离线下载 
+
+这个也比较容易理解，原理上面已经有提及，具体下载离线zip包代码如下:   
+
+```Objective-C
+//获取沙盒中的Library/Caches/路径
+ NSString *dirPath = [self 沙盒路径读取];// 根据独立的业务区分，沙盒路径也与其相关 
+ NSFileManager *fileManager = [NSFileManager defaultManager];
+NSURLSession *session = [NSURLSession sharedSession];
+NSURLSessionDownloadTask *downLoadTask = [session downloadTaskWithRequest:request completionHandler:^(NSURL * _Nullable location, NSURLResponse * _Nullable response, NSError * _Nullable error) {
+  if (!location) {
+      return ;
+  }
+  //下载成功，移除旧资源 (建议增量更新 这里就不需要删除旧资源. 如果的确有用不到的文件了 可以通过其他的方式移除)
+  [fileManager removeFileAtPath:dirPath fileExtesion:nil];
+  
+  //脚本临时存放路径
+  NSString *downloadTmpPath = [NSString stringWithFormat:@"%@pkgfile_%@.zip", NSTemporaryDirectory(), version];
+  // 文件移动到指定目录中
+  NSError *saveError;
+  [fileManager moveItemAtURL:location toURL:[NSURL fileURLWithPath:downloadTmpPath] error:&saveError];
+  //解压zip
+  BOOL success = [SSZipArchive unzipFileAtPath:downloadTmpPath toDestination:dirPath];
+  if (!success) {
+      LogError(@"pkgfile: unzip file error");
+      [fileManager removeItemAtPath:downloadTmpPath error:nil];
+      [fileManager removeFileAtPath:dirPath fileExtesion:nil];
+      return;
+  }
+  //更新版本号 xxxx
+  //清除临时文件和目录
+  [fileManager removeItemAtPath:downloadTmpPath error:nil];
+}];
+[downLoadTask resume];
+[session finishTasksAndInvalidate];
+
+```
+
+当然，上述中关于具体业务的区分方式以及增量版本的迭代等都和后端以及Web端息息相关，所以也需要他们的协助。
+
 ### 四、WebView性能优化总结
 
 一个网页的加载过程，native、网络、后端处理、CPU都会参与，各自都有必要的工作和依赖关系；让他们相互并行处理而不是相互阻塞才能让网页加载更快：
@@ -190,11 +230,15 @@ WebView加载慢，可以在初始化同时先请求数据，让后端和网络�
 脚本执行慢，就让脚本在最后运行，不阻塞页面解析。      
 同时，合理的预加载、预缓存可以让加载速度的瓶颈更小。     
 DNS和链接慢，想办法复用客户端使用的域名和链接。        
-   
+点击WebView，click通常会有大约300ms的延迟，解决方法：使用fastclick一般可以解决这个问题。
+使用position: sticky可以做到元素吸顶。
+
+
 
 ### 参考资料    
 
 http://www.cocoachina.com/articles/89994
+https://tech.meituan.com/2017/06/09/webviewperf.html
 
 
 
