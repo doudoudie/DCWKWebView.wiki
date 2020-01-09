@@ -7,8 +7,6 @@
 
 2、WKWebView的复用
 
-3、简单的工程应用
-
 ### 一、WKWebView Hybird理论性的说明
 
 Hybird App的本质，是在原生App中，使用Webview作为容器直接承载web页面。最核心的点就是Native和H5之间的双向通讯层，其实这里也可以理解为我们需要一套跨语言通讯方案，来完成Native与JavaScript的通讯。这个方案就是JsBridge。
@@ -114,5 +112,91 @@ wkWebView = [[DCWKWebView alloc] initWithFrame:CGRectZero configuration:[self wk
 ### 二、WKWebView的复用
 
 按理说这个和Hybird有什么关系，但是Hybird的性能也一直是大家关注的重点之一。那么复用WebView多少在性能上都是有多改良的，所以就放在这里简单说下。
- 
+
+WebView的复用原理简单来说就是：存在一个webview复用回收池，当需要用到webview的时候，首页会去一个复用队列里查找，如果有初始化好的等待被复用的webview，就直接拿出来使用，如果复用池中没有初始化好的webview，那么就新建一个webview供使用。当然，当webview在被使用完成的时候，即VC在被释放的时候，webview是会被回收到复用池中来供下次使用。
+
+```Objective-C
+@interface DCWKWebViewPool ()
+
+@property (nonatomic, strong, readwrite) dispatch_semaphore_t lock;
+@property (nonatomic, strong, readwrite) NSMutableDictionary *dequeueWKWebViews;// 当前在应用的队列
+@property (nonatomic, strong, readwrite) NSMutableDictionary *enqueueWKWebViews;// 被复用的wkWebView放在此队列
+
+
+#pragma mark - private method 获取缓存池中的WebView
+- (DCWKWebView *)getWebViewWithIdentifier:(NSString *)identifier configuration:(WKWebViewConfiguration *)configuration{
+    
+    DCWKWebView *wkWebView = nil;
+    dispatch_semaphore_wait(_lock, DISPATCH_TIME_FOREVER);
+    
+    if([[_enqueueWKWebViews allKeys] containsObject:identifier]) {
+        NSMutableSet *viewSet =  [_enqueueWKWebViews objectForKey:identifier];
+        if (viewSet && viewSet.count > 0) {
+            wkWebView = [viewSet anyObject];
+            [viewSet removeObject:wkWebView];
+        }
+    }
+    
+    if (!wkWebView) {
+        wkWebView = [[DCWKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
+        wkWebView.identifier = identifier;
+    }
+    
+    if ([[_dequeueWKWebViews allKeys] containsObject:identifier]) {
+        NSMutableSet *viewSet =  [_dequeueWKWebViews objectForKey:identifier];
+        [viewSet addObject:wkWebView];
+    } else {
+        NSMutableSet *viewSet = [[NSSet set] mutableCopy];
+        [viewSet addObject:wkWebView];
+        [_dequeueWKWebViews setValue:viewSet forKey:identifier];
+    }
+    
+    [wkWebView clearBackForwardList];
+    
+    dispatch_semaphore_signal(_lock);
+    
+    return wkWebView;
+}
+
+// 回收一个不在使用的webview
+- (void)recycleWKWebView:(DCWKWebView *)wkWebView {
+    if (!wkWebView) {
+        return;
+    }
+    
+    //进入回收池前清理
+    [wkWebView clearRequestEnterPool];
+    
+    dispatch_semaphore_wait(_lock, DISPATCH_TIME_FOREVER);
+    
+    if ([[_dequeueWKWebViews allKeys] containsObject:wkWebView.identifier]) {
+        NSMutableSet *viewSet =  [_dequeueWKWebViews objectForKey:wkWebView.identifier];
+        [viewSet removeObject:wkWebView];
+    } else {
+        dispatch_semaphore_signal(_lock);
+        NSLog(@"DCWKWebViewPool recycle invalid view");
+    }
+    
+    if ([[_enqueueWKWebViews allKeys] containsObject:wkWebView.identifier]) {
+         //如果在复用队列中存在
+        NSMutableSet *viewSet =  [_enqueueWKWebViews objectForKey:wkWebView.identifier];
+        [viewSet addObject:wkWebView];
+     
+    } else {
+        NSMutableSet *viewSet = [[NSSet set] mutableCopy];
+        [viewSet addObject:wkWebView];
+        [_enqueueWKWebViews setValue:viewSet forKey:wkWebView.identifier];
+    }
+    
+    dispatch_semaphore_signal(_lock);
+}
+
+@end
+
+```
+
+
+
+
+
 
